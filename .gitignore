@@ -1,0 +1,9 @@
+build/
+*.asi
+*.lib
+*.exp
+*.obj
+*.pdb
+fish-inventory.txt
+fish-cooler.txt
+*.tmp
