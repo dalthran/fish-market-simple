@@ -200,14 +200,14 @@ struct Plugin {
             return;
         }
         // With fish in inventory the session is "active" forever; outside a
-        // pending catch / sale confirmation, tick at ~7 Hz instead of frame
+        // sale confirmation, tick at ~7 Hz instead of frame
         // rate. Any input edge or catch forces an immediate tick, so
         // prompts/actions stay responsive.
         const bool urgent = caughtWeight || input.inspect ||
-            input.release || input.keep != KeepKey::none || session.fastTick();
+            input.release || input.press != PromptKey::none || session.fastTick();
         // Interval refresh only; immediate on catch/input edge. No
         // per-frame player queries while a world prompt is visible.
-        if (now >= refreshPlayer || caughtWeight || input.release || input.keep != KeepKey::none) {
+        if (now >= refreshPlayer || caughtWeight || input.release || input.press != PromptKey::none) {
             lastPlayer = game.player();
             refreshPlayer = now + 400;
         }
@@ -241,7 +241,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     if (!info) return VISE_ERR_INVALID_ARG;
     if (plugin) return VISE_ERR_ALREADY_REGISTERED;
     *info = {sizeof(*info),VISE_ABI_MAJOR,VISE_ABI_MINOR,{"fish-market",11},
-             {"1.0.0",5},{"Christopher",11}};
+             {"1.1.0",5},{"Christopher",11}};
     try {
         auto mod = std::make_unique<Plugin>();
         mod->game.host = host;
@@ -263,7 +263,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
             mod->stopTrace();
             return status;
         }
-        mod->game.log("[fish-market] v1.0.0 invisible inventory (sell at market or catch site) + Shift/Pad A primary, Pad X/Space secondary, %zu markets. Inventory %zu fish $%lld",
+        mod->game.log("[fish-market] v1.1.0 auto-inventory (sell at market or catch site) + Shift/Pad A primary, Pad X/Space secondary, %zu markets. Inventory %zu fish $%lld",
                       std::size(markets),mod->session.inventory.count(),mod->session.inventory.total());
         plugin = std::move(mod);
         return VISE_OK;

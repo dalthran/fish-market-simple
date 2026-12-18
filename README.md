@@ -1,9 +1,10 @@
 # Fish Market
 
-Sell the fish you catch in GTA VI. Keep a catch into a simple invisible
-inventory, then sell everything at a market — or right at the catch site
-if you're quick. No physical cooler, bag, or prop to carry around; this
-is the lightweight version.
+Sell the fish you catch in GTA VI. Every catch goes straight into a
+simple invisible inventory — no Keep button to press — then sell
+everything at a market, or right at the catch site if you're quick. No
+physical cooler, bag, or prop to carry around; this is the lightweight
+version.
 
 A native [VISE](https://github.com/letilav0/VISE) plugin (`.asi`), built
 and tested on game build **1.0.2.1** under VODKA with VISE 0.8.0.
@@ -11,16 +12,16 @@ Story mode only.
 
 ## How it works
 
-1. Catch a fish. A native prompt offers **KEEP FISH ($…)** with the
-   price up front. Price is by weight: heavier fish are worth
-   disproportionately more.
-2. Keep it and the fish goes into your inventory, saved to
-   `fish-inventory.txt` next to the plugin, so stock survives restarts.
+1. Catch a fish. It is added to your inventory automatically, with a
+   toast showing its price and your running total. Price is by weight:
+   heavier fish are worth disproportionately more.
+2. Inventory is saved to `fish-inventory.txt` next to the plugin, so
+   stock survives restarts.
 3. Sell:
    - **At any market** — grocery, seafood, convenience, and tackle POIs
      across the map (64 locations). Walk up and **SELL ALL (… FISH, $…)**
      appears.
-   - **At the catch site** — for 20 seconds after keeping a fish you can
+   - **At the catch site** — for 20 seconds after a catch you can
      sell on the spot without travelling.
 4. Selling is two-step (**SELL ALL** → **CONFIRM SALE**) so a stray
    button press can't dump your stock, and payment goes straight to
@@ -31,9 +32,8 @@ Story mode only.
 
 | Action | Keyboard | Controller |
 | --- | --- | --- |
-| Keep fish / Sell / Confirm (primary) | `Shift` | `A` |
+| Sell / Confirm (primary) | `Shift` | `A` |
 | Cancel sale (secondary) | `Space` or `X` | `X` |
-| Release pending catch | `R` | `B` |
 | Show inventory (count + value) | `Numpad 9` | — |
 
 Prompts use the game's own UI. Input is mirrored, never consumed, so
@@ -43,7 +43,7 @@ vanilla controls keep working exactly as before.
 
 1. Install VISE (Runner Bundle) for your runner as usual.
 2. Copy `fish-market.asi` into the game's `plugins\` folder.
-3. Launch the game and go fishing.
+3. Launch the game and go fishing. Catches bank automatically; use **SELL ALL** at a market or the catch site.
 
 That's it — no addon, no extra files. Your inventory is created
 automatically as `plugins\fish-inventory.txt`. (Upgrading from a
@@ -71,7 +71,7 @@ VISE headers needed to compile are vendored under `third_party\vise\`
 | File | What it is |
 | --- | --- |
 | `fish_market.cpp` | Plugin entry, input mirroring, catch detection via the allowlisted native tracer |
-| `session.hpp` | Prompt/session state machine: keep, sell, confirm, cancel |
+| `session.hpp` | Prompt/session state machine: auto-bank, sell, confirm, cancel |
 | `inventory.hpp` | Pricing by weight, persistent inventory, crash-safe sale |
 | `markets.hpp` | Sell locations (POIs selected from VISE's world catalog) |
 | `game.hpp` | Minimal native-call layer (player, wallet, prompts, toasts) |
@@ -81,8 +81,8 @@ VISE headers needed to compile are vendored under `third_party\vise\`
 
 - Fish are priced by weight only — species isn't exposed to the catch
   event, so a heavy fish of any species pays the same.
-- The catch prompt is deliberately brief and non-blocking: ignore it
-  and nothing changes; releasing the fish the vanilla way still works.
+- There is no Keep prompt: the Sell prompt appears a moment after each
+  catch at the catch site, and at markets whenever you have stock.
 - If a sale is interrupted mid-payment, the inventory locks rather
   than risk paying twice or losing fish; the file is left intact for
   review.

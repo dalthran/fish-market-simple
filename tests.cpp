@@ -75,19 +75,18 @@ struct Fake {
     }
     void tick(Time now, int button = 0, bool release = false) {
         // Direct edges: 1=Shift primary, 2=secondary (Pad X/Space). No group_poll.
-        KeepKey key = button==1?KeepKey::shift:button==2?KeepKey::secondary:KeepKey::none;
+        PromptKey key = button==1?PromptKey::shift:button==2?PromptKey::secondary:PromptKey::none;
         s.tick(g,player,{release,false,key},now);
         assert(polls==0);
     }
-    // Catch at 1000, keep at 1900; sell prompt opens at readyAt=3600.
-    void keep() {
+    // Catch at 1000 auto-banks; sell prompt opens at readyAt=2700.
+    void catchFish() {
         s.catchFish(g,player,1.5245f,1000);
-        tick(1000,1);
-        assert(a.empty() && !s.inventory.count());
-        tick(1600);
-        assert(a=="KEEP FISH ($58)");
-        s.tick(g,player,{false,false,KeepKey::shift},1900);
         assert(s.inventory.count()==1 && s.inventory.total()==58);
+        tick(1000,1);
+        assert(a.empty() && s.inventory.count()==1);
+        tick(2600);
+        assert(a.empty());
     }
 };
 void run(const fs::path& dir) {
@@ -139,11 +138,11 @@ void run(const fs::path& dir) {
     }
     std::cout<<"PASS secondary latch through readyAt (quick cancel)\n";
     {
-        // Keep -> invisible inventory -> sell at catch site (instant
+        // Catch -> auto inventory -> sell at catch site (instant
         // window). No IPC files, no prop, secondary is a no-op on the
         // sell-only prompt.
-        Fake f(dir/L"keep-sell.txt");
-        f.keep();
+        Fake f(dir/L"auto-sell.txt");
+        f.catchFish();
         f.tick(3700);
         assert(f.a=="SELL ALL (1 FISH, $58)" && f.b.empty());
         assert(!fs::exists(f.dir/L"fish-cooler-request.txt")); // no prop IPC
@@ -157,20 +156,20 @@ void run(const fs::path& dir) {
         f.tick(7000);
         assert(f.a.empty());
     }
-    std::cout<<"PASS keep to invisible inventory, catch-site sell, no IPC/prop\n";
+    std::cout<<"PASS catch auto-banks, catch-site sell, no IPC/prop\n";
     {
         // Walk away: no sell prompt off-market. Return inside the
         // instant window: prompt back. After it expires, catch site
         // alone no longer sells; a market still does.
         Fake f(dir/L"walk-away.txt");
-        f.keep();
+        f.catchFish();
         f.player.pos={30,20,5};
         f.tick(3700);
         assert(f.a.empty());
         f.player.pos={10,20,5};
         f.tick(7000);
         assert(f.a=="SELL ALL (1 FISH, $58)");
-        f.tick(23000); // localUntil was 21900
+        f.tick(23000); // localUntil was 21000
         assert(f.a.empty() && f.payments==0);
         f.player.pos=markets[0].position;
         f.tick(24000);
@@ -180,54 +179,53 @@ void run(const fs::path& dir) {
     }
     std::cout<<"PASS walk away/return, instant expiry, market sell\n";
     {
+        // Release input cannot discard an auto-banked fish, and there is
+        // no pending-catch expiry anymore.
         Fake f(dir/L"discard.txt");
         f.s.catchFish(f.g,f.player,1.5245f,1000);
         f.tick(1600); f.tick(1900,1,true);
-        assert(f.a.empty() && !f.s.inventory.count());
-        f.s.catchFish(f.g,f.player,1.5245f,2000);
-        f.tick(3000); f.tick(62000,1);
-        assert(f.a.empty() && !f.s.inventory.count());
+        assert(f.a.empty() && f.s.inventory.count()==1 && f.s.inventory.total()==58);
+        f.tick(62000);
+        assert(f.a.empty() && f.s.inventory.count()==1);
     }
-    std::cout<<"PASS simultaneous release overrides keep, wall-clock expiry\n";
+    std::cout<<"PASS release cannot discard auto-banked fish\n";
     {
         Fake f(dir/L"shift.txt");
         ButtonEdges edges{};
         ButtonEdges shifted{true};
         f.s.catchFish(f.g,f.player,1.1897f,1000);
+        assert(f.s.inventory.total()==44 && f.s.inventory.count()==1);
+        // Held Shift from the catch never selects Sell; prompt only
+        // appears after readyAt=2700 and needs a fresh edge.
         f.s.tick(f.g,f.player,edges.sample(shifted),1000);
-        f.s.tick(f.g,f.player,edges.sample(shifted),1600);
-        assert(f.a=="KEEP FISH ($44)" && !f.s.inventory.count());
-        f.s.tick(f.g,f.player,edges.sample({}),1700);
-        assert(f.polls==0);
-        // The live fishing card did not deliver a GameUI completion.
-        f.s.tick(f.g,f.player,edges.sample(shifted),1800);
-        assert(f.s.inventory.total()==44 && f.s.inventory.count()==1 && f.a.empty());
-        f.s.tick(f.g,f.player,edges.sample(shifted),1950);
-        // Keep at 1800 sets readyAt=3500. Release and re-press Shift before
-        // that so the fresh edge cannot select a prompt that is not up yet;
-        // the sell prompt then appears on the first tick past readyAt.
-        f.s.tick(f.g,f.player,edges.sample({}),3400);
-        f.s.tick(f.g,f.player,edges.sample(shifted),3450);
-        f.tick(3600);
+        f.s.tick(f.g,f.player,edges.sample(shifted),2800);
         assert(f.a=="SELL ALL (1 FISH, $44)" && f.payments==0);
-        assert(edges.sample({false,true}).keep==KeepKey::secondary);
-        assert(edges.sample({false,false,false,false,false,false,true}).keep==KeepKey::secondary);
-        assert(edges.sample({false,false,false,false,false,false,false}).keep==KeepKey::none);
-        assert(edges.sample({false,false,false,false,false,false,true},true).keep==KeepKey::none);
-        assert(edges.sample({false,false,false,false,false,false,true}).keep==KeepKey::none);
-        assert(edges.sample({false,false,false,false,false,false,false}).keep==KeepKey::none);
-        assert(edges.sample({false,false,false,false,false,false,true}).keep==KeepKey::secondary);
-        assert(edges.sample({false,false,true},true).keep==KeepKey::none);
-        assert(edges.sample({false,false,true}).keep==KeepKey::none);
+        f.s.tick(f.g,f.player,edges.sample(shifted),2900);
+        assert(f.payments==0);
+        f.s.tick(f.g,f.player,edges.sample({}),3000);
+        f.s.tick(f.g,f.player,edges.sample(shifted),3100);
+        f.tick(3600);
+        assert(f.a=="CONFIRM SALE ($44)" && f.b=="CANCEL" && f.payments==0);
+        assert(edges.sample({false,true}).press==PromptKey::secondary);
+        assert(edges.sample({false,false,false,false,false,false,true}).press==PromptKey::secondary);
+        assert(edges.sample({false,false,false,false,false,false,false}).press==PromptKey::none);
+        assert(edges.sample({false,false,false,false,false,false,true},true).press==PromptKey::none);
+        assert(edges.sample({false,false,false,false,false,false,true}).press==PromptKey::none);
+        assert(edges.sample({false,false,false,false,false,false,false}).press==PromptKey::none);
+        assert(edges.sample({false,false,false,false,false,false,true}).press==PromptKey::secondary);
+        assert(edges.sample({false,false,true},true).press==PromptKey::none);
+        assert(edges.sample({false,false,true}).press==PromptKey::none);
         edges.sample({});
-        assert(edges.sample({false,false,true}).keep==KeepKey::padA);
+        assert(edges.sample({false,false,true}).press==PromptKey::padA);
+        // Release + primary together cannot request a sale.
         Fake both(dir/L"both.txt");
-        both.s.catchFish(both.g,both.player,1.1897f,1000);
-        both.tick(1600);
-        both.s.tick(both.g,both.player,{true,false,KeepKey::shift},1900);
-        assert(both.a.empty() && !both.s.inventory.count());
+        both.catchFish();
+        both.tick(2800);
+        assert(both.a=="SELL ALL (1 FISH, $58)");
+        both.s.tick(both.g,both.player,{true,false,PromptKey::shift},2900);
+        assert(both.a.empty() && both.payments==0 && both.s.inventory.count()==1);
     }
-    std::cout<<"PASS pending-only Shift without GameUI input, held keys, X, pad reconnect, release priority\n";
+    std::cout<<"PASS held Shift cannot sell, fresh edge confirms, X, pad reconnect, release priority\n";
     {
         const auto file=dir/L"legacy.txt";
         assert(replaceFile(file,"1.5245 58\n"));

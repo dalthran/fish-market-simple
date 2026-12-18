@@ -18,7 +18,7 @@
 #include "game.hpp"
 
 namespace fm {
-enum class Action { none, keep, sell, confirm, cancel };
+enum class Action { none, sell, confirm, cancel };
 struct Options {
     std::array<Action,2> actions{};
     Cash amount = 0;
@@ -26,7 +26,6 @@ struct Options {
     bool operator==(const Options&) const = default;
     std::string label(Action action) const {
         switch (action) {
-        case Action::keep: return "KEEP FISH ($" + std::to_string(amount) + ")";
         case Action::sell: return "SELL ALL (" + std::to_string(count) + " FISH, $" +
                                    std::to_string(amount) + ")";
         case Action::confirm: return "CONFIRM SALE ($" + std::to_string(amount) + ")";
@@ -74,9 +73,7 @@ public:
             g.log("[fish-market] prompt: %s %s",labels[0],labels[1]);
             shown = wanted;
             activeAt = now + 200;
-            // Reuse the catch prompt for the pending window. Recreating it
-            // during the close-up caused visible hitches on the first run.
-            refresh = now + (wanted.actions[0] == Action::keep ? 60000 : 20000);
+            refresh = now + 20000;
             return Action::none;
         }
         // Render only. Direct Shift/Pad A (primary) and Pad X/Space (secondary)
@@ -89,10 +86,10 @@ public:
 // Primary = Shift / Pad A. Secondary = Pad X / Space (the glyphs the
 // game's prompt manager actually shows for slot 2) + keyboard X alias.
 // It is NOT keyboard-letter-X only: that was an old cancel bug.
-enum class KeepKey { none, shift, secondary, padA };
+enum class PromptKey { none, shift, secondary, padA };
 struct Input {
     bool release = false, inspect = false;
-    KeepKey keep = KeepKey::none;
+    PromptKey press = PromptKey::none;
 };
 struct ButtonEdges {
     bool shift{}, x{}, a{}, b{}, r{}, nine{}, padX{};
@@ -100,10 +97,10 @@ struct ButtonEdges {
     Input sample(ButtonEdges down, bool padConnectedNow = false) {
         Input result{(down.b && !b && !padConnectedNow) || (down.r && !r),
                      down.nine && !nine};
-        if (down.shift && !shift) result.keep = KeepKey::shift;
+        if (down.shift && !shift) result.press = PromptKey::shift;
         else if ((down.x && !x) || (down.padX && !padX && !padConnectedNow))
-            result.keep = KeepKey::secondary;
-        else if (down.a && !a && !padConnectedNow) result.keep = KeepKey::padA;
+            result.press = PromptKey::secondary;
+        else if (down.a && !a && !padConnectedNow) result.press = PromptKey::padA;
         *this = down;
         return result;
     }
@@ -111,13 +108,12 @@ struct ButtonEdges {
 
 class Session {
     Prompts prompts;
-    std::optional<Fish> pending;
-    Time end = 0, readyAt = 0, localUntil = 0, confirmUntil = 0;
+    Time readyAt = 0, localUntil = 0, confirmUntil = 0;
     Point catchSite{};
     Entity owner{};
     const Market* confirmMarket = nullptr;
     Point confirmPosition{};
-    // Cached inventory totals: tick/options run far more often than keep/sell.
+    // Cached inventory totals: tick/options run far more often than catch/sell.
     Cash cachedTotal = 0;
     size_t cachedCount = 0;
     bool cacheValid = false;
@@ -168,12 +164,27 @@ public:
         suspend(g);
         latchedSecondary = false;
         owner = player.id;
-        pending = *fish;
-        end = now + 60000;
-        readyAt = now + 550;
         catchSite = player.pos;
-        localUntil = 0;
-        g.log("[fish-market] caught %.4f lb $%lld",lb,fish->price);
+        // No Keep prompt: every catch banks straight into inventory.
+        // Delay only the Sell prompt so catch input/UI cannot bleed into
+        // a sale; the 20 s catch-site window starts at the catch.
+        if (!inventory.keep(*fish)) {
+            syncCache();
+            g.toast("Inventory save failed. Fish not added.");
+            readyAt = now + 1200;
+            localUntil = 0;
+            g.log("[fish-market] caught %.4f lb $%lld but inventory save failed",lb,fish->price);
+            return;
+        }
+        syncCache();
+        readyAt = now + 1700;
+        localUntil = now + 20000;
+        char added[96];
+        std::snprintf(added,sizeof added,"Fish added  +$%lld   (%zu fish, $%lld)",
+                      fish->price,cachedCount,cachedTotal);
+        g.toast(added);
+        g.log("[fish-market] caught %.4f lb $%lld, auto-added. Inventory %zu fish $%lld",
+              lb,fish->price,cachedCount,cachedTotal);
     }
     void tick(const Game& g, Player p, Input input, Time now) {
         if (!cacheValid) syncCache();
@@ -181,20 +192,10 @@ public:
         if (owner != p.id) {
             suspend(g);
             owner = p.id;
-            pending.reset();
             localUntil = 0;
-        }
-        if (pending && (now >= end || !withinRange(p.pos,catchSite,6.f,3.f))) {
-            pending.reset();
-            readyAt = now + 600;
         }
         if (input.release) {
             latchedSecondary = false;
-            if (pending) {
-                pending.reset();
-                g.log("[fish-market] pending catch released");
-                readyAt = now + 1000;
-            }
             if (confirmUntil) { confirmUntil = 0; readyAt = now + 800; }
             prompts.clear(g);
         }
@@ -204,13 +205,11 @@ public:
             g.toast(text);
         }
         if (!p.onFoot || input.release) { suspend(g); return; }
-        // Pending catch: only the Keep option can show. Skip the 64-market
-        // scan entirely in that window.
-        const Market* market = pending ? nullptr : marketAt(p.pos);
-        const bool instant = !pending && now < localUntil && withinRange(p.pos,catchSite,3.f,2.f);
-        // Sell at a market, or briefly at the catch site right after
-        // keeping. No permanent sell-anywhere prompt.
-        const bool canSell = !pending && cachedTotal > 0 && (market || instant);
+        const Market* market = marketAt(p.pos);
+        const bool instant = now < localUntil && withinRange(p.pos,catchSite,3.f,2.f);
+        // Sell at a market, or briefly at the catch site right after a
+        // catch. No permanent sell-anywhere prompt.
+        const bool canSell = cachedTotal > 0 && (market || instant);
         if (confirmUntil && (!canSell || market != confirmMarket || now >= confirmUntil
                             || !withinRange(p.pos,confirmPosition,2.f,1.5f))) {
             confirmUntil = 0;
@@ -218,55 +217,35 @@ public:
         }
         Options options{};
         if (now >= readyAt) {
-            if (pending) options = {{Action::keep},pending->price};
-            else if (confirmUntil) options = {{Action::confirm,Action::cancel},cachedTotal};
+            if (confirmUntil) options = {{Action::confirm,Action::cancel},cachedTotal};
             else if (canSell) options = {{Action::sell},cachedTotal,cachedCount};
         }
         prompts.update(g,options,now);
         // Latch a secondary edge that lands just before readyAt opens;
         // replay it once on the first tick the prompt is live. Primary is
         // never latched (SELL must not bleed into CONFIRM).
-        if (input.keep == KeepKey::secondary && !pending && now < readyAt
+        if (input.press == PromptKey::secondary && now < readyAt
             && readyAt - now <= 700) {
             latchedSecondary = true;
             latchUntil = readyAt + 400;
         }
-        KeepKey effective = input.keep;
+        PromptKey effective = input.press;
         if (latchedSecondary && now >= readyAt) {
-            if (effective == KeepKey::none && now <= latchUntil)
-                effective = KeepKey::secondary;
+            if (effective == PromptKey::none && now <= latchUntil)
+                effective = PromptKey::secondary;
             latchedSecondary = false;
         }
         // Fresh edges only (ButtonEdges): held Shift/A never retriggers.
         // Primary Shift/Pad A = first option, secondary Pad X/Space =
-        // second option (cancel), or keep on the pending-catch prompt.
+        // second option (cancel).
         Action action = Action::none;
-        if (effective == KeepKey::shift || effective == KeepKey::padA)
+        if (effective == PromptKey::shift || effective == PromptKey::padA)
             action = options.actions[0];
-        else if (effective == KeepKey::secondary)
-            action = options.actions[0] == Action::keep ? Action::keep
-                   : options.actions[1];
-        const bool direct = action != Action::none && effective != KeepKey::none;
+        else if (effective == PromptKey::secondary)
+            action = options.actions[1];
+        const bool direct = action != Action::none && effective != PromptKey::none;
         if (direct) prompts.clear(g);
         switch (action) {
-        case Action::keep:
-            if (!pending) break;
-            g.log("[fish-market] keep input=%s", !direct ? "GameUI" :
-                  input.keep == KeepKey::shift ? "Shift" :
-                  input.keep == KeepKey::secondary ? "secondary" : "Pad A");
-            if (!inventory.keep(*pending)) {
-                g.toast("Inventory save failed. Fish still pending.");
-                readyAt = now + 1200;
-                break;
-            }
-            syncCache();
-            g.log("[fish-market] kept %.4f lb. Inventory %zu fish $%lld",
-                  pending->weight,cachedCount,cachedTotal);
-            pending.reset();
-            g.toast("Fish kept");
-            readyAt = now + 1700;
-            localUntil = now + 20000;
-            break;
         case Action::sell:
             if (!canSell) break;
             confirmPosition = p.pos;
@@ -285,12 +264,9 @@ public:
         default: break;
         }
     }
-    bool active() const { return pending.has_value() || cachedCount; }
-    // Pending catch or sale confirmation needs frame-rate ticking;
-    // stock in inventory alone does not.
-    bool fastTick() const {
-        return pending.has_value() || confirmUntil != 0;
-    }
-    bool worldPrompt() const { return !pending && prompts.visible(); }
+    bool active() const { return cachedCount != 0; }
+    // Sale confirmation needs frame-rate ticking; stock alone does not.
+    bool fastTick() const { return confirmUntil != 0; }
+    bool worldPrompt() const { return prompts.visible(); }
 };
 } // namespace fm

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 — 2026-12-18
+
+- Removed the KEEP FISH prompt. Every catch now banks straight into
+  inventory automatically, with a toast showing price and running
+  total. The only prompt is SELL ALL (catch site for 20 seconds, or
+  any market), still with two-step confirmation.
+
 ## 1.0.0 — 2026-12-18
 
 First public release. The simple version: quick fish selling with an
