@@ -27,7 +27,7 @@ struct Fake {
         switch (hash) {
         case playerPed: c->return_count=2; c->returns[0]=13; c->returns[1]=14; break;
         case exists: answer(args[0]==13); break;
-        case dead: case speed: case inVehicle: answer(0); break;
+        case dead: case inVehicle: answer(0); break;
         case coords:
             c->return_count=2;
             c->returns[0]=xy(f.player.pos);
