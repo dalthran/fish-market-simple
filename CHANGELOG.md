@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2 — 2026-12-18
+
+Re-release of 1.3.1 with the built ASI included in the package (the first 1.3.1 upload was source-only). No code changes beyond the version number.
+
 ## 1.3.1 — 2026-12-18
 
 Fix release from a fresh independent re-review of v1.3.0. No

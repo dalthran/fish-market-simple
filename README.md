@@ -7,7 +7,7 @@ cooler, bag, or prop to carry around; this is the lightweight version.
 
 A native [VISE](https://github.com/letilav0/VISE) plugin (`.asi`), built
 and tested on game build **1.0.2.1** under VODKA with VISE 0.8.0.
-Story mode only. Current version: **1.3.1** (see CHANGELOG.md).
+Story mode only. Current version: **1.3.2** (see CHANGELOG.md).
 Source: https://github.com/dalthran/fish-market-simple
 
 ## How it works

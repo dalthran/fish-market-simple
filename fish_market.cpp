@@ -116,7 +116,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     if (!info) return VISE_ERR_INVALID_ARG;
     if (runtime) return VISE_ERR_ALREADY_REGISTERED;
     *info = {sizeof(*info),VISE_ABI_MAJOR,VISE_ABI_MINOR,{"fish-market",11},
-             {"1.3.1",5},{"Christopher",11}};
+             {"1.3.2",5},{"Christopher",11}};
     try {
         auto rt = std::make_unique<Runtime>();
         Plugin& mod = rt->plugin;
@@ -161,7 +161,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
             mod.stopTrace();
             return status;
         }
-        mod.game.log("[fish-market] v1.3.1 auto-inventory (sell at market or catch site) + Shift/Pad A primary, Pad X/Space secondary, %zu markets. Inventory %zu fish $%lld",
+        mod.game.log("[fish-market] v1.3.2 auto-inventory (sell at market or catch site) + Shift/Pad A primary, Pad X/Space secondary, %zu markets. Inventory %zu fish $%lld",
                      std::size(markets),mod.session.inventory.count(),
                      mod.session.inventory.total());
         runtime = std::move(rt);
